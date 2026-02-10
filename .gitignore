@@ -1,0 +1,34 @@
+# Node.js
+node_modules/
+
+# Python
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# 环境配置
+.env
+.env.local
+
+# 上传文件
+storage/
+*.pdf
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 内部文档 (不提交到版本控制)
+.claude/
+PRD.md
+CHANGELOG.md
+*.log
