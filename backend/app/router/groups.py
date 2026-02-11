@@ -7,7 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models import Group, GroupMember, User
 from app.schemas import (
+    DocumentListResponse,
+    AnnotationSyncResponse,
     GroupCreate,
+    GroupDocumentResponse,
+    GroupDocumentShareRequest,
+    GroupDocumentShareResponse,
     GroupDetailResponse,
     GroupMemberInfo,
     GroupMemberRoleUpdate,
@@ -16,6 +21,7 @@ from app.schemas import (
     GroupUpdate,
 )
 from app.services.auth_service import get_current_user
+from app.services.document_service import DocumentService
 
 router = APIRouter(prefix="/groups", tags=["小组"])
 
@@ -441,6 +447,139 @@ async def remove_member(
     await db.delete(target_member)
     await db.commit()
     return {"message": "成员已移除"}
+
+
+@router.get("/{group_id}/documents", response_model=DocumentListResponse)
+async def get_group_documents(
+    group_id: int,
+    skip: int = 0,
+    limit: int = 100,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _ensure_member(group_id, current_user.id, db)
+    service = DocumentService(db)
+    rows, total = await service.get_group_documents(group_id, current_user.id, skip=skip, limit=limit)
+    documents = [
+        GroupDocumentResponse(
+            id=document.id,
+            title=document.title,
+            file_path=document.file_path,
+            file_hash=document.file_hash,
+            file_size=document.file_size,
+            page_count=document.page_count,
+            doi=document.doi,
+            authors=document.authors,
+            journal=document.journal,
+            publication_year=document.publication_year,
+            abstract=document.abstract,
+            owner_id=document.owner_id,
+            created_at=document.created_at,
+            updated_at=document.updated_at,
+            group_id=group_doc.group_id,
+            shared_by_user_id=group_doc.shared_by_user_id,
+            shared_at=group_doc.shared_at,
+            status=group_doc.status,
+        )
+        for document, group_doc in rows
+    ]
+    return {"documents": documents, "total": total}
+
+
+@router.post("/{group_id}/documents/{document_id}/share", response_model=GroupDocumentShareResponse)
+async def share_group_document(
+    group_id: int,
+    document_id: int,
+    data: GroupDocumentShareRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _ensure_manager(group_id, current_user.id, db)
+    service = DocumentService(db)
+    relation, copied_count, skipped_count, already_shared = await service.share_document_to_group(
+        document_id,
+        group_id,
+        current_user.id,
+        copy_annotations=data.copy_annotations,
+    )
+    if not relation:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="仅文档上传者且具备小组管理权限时可分享",
+        )
+    document = await service.get_document_by_id(document_id)
+    return GroupDocumentShareResponse(
+        document=GroupDocumentResponse(
+            id=document.id,
+            title=document.title,
+            file_path=document.file_path,
+            file_hash=document.file_hash,
+            file_size=document.file_size,
+            page_count=document.page_count,
+            doi=document.doi,
+            authors=document.authors,
+            journal=document.journal,
+            publication_year=document.publication_year,
+            abstract=document.abstract,
+            owner_id=document.owner_id,
+            created_at=document.created_at,
+            updated_at=document.updated_at,
+            group_id=relation.group_id,
+            shared_by_user_id=relation.shared_by_user_id,
+            shared_at=relation.shared_at,
+            status=relation.status,
+        ),
+        copied_annotation_count=copied_count,
+        skipped_annotation_count=skipped_count,
+        already_shared=already_shared,
+    )
+
+
+@router.post("/{group_id}/documents/{document_id}/unshare")
+async def unshare_group_document(
+    group_id: int,
+    document_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _ensure_manager(group_id, current_user.id, db)
+    service = DocumentService(db)
+    success = await service.unshare_document_from_group(document_id, group_id, current_user.id)
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="该文档不在小组共享列表中",
+        )
+    return {"message": "已取消分享，相关组标注已冻结"}
+
+
+@router.post("/{group_id}/documents/{document_id}/sync-annotations", response_model=AnnotationSyncResponse)
+async def sync_document_annotations(
+    group_id: int,
+    document_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _ensure_manager(group_id, current_user.id, db)
+    service = DocumentService(db)
+    copied_count, skipped_count = await service.sync_personal_annotations_to_group(
+        document_id=document_id,
+        group_id=group_id,
+        user_id=current_user.id,
+    )
+
+    if copied_count == 0:
+        return AnnotationSyncResponse(
+            copied_annotation_count=0,
+            skipped_annotation_count=skipped_count,
+            message="没有新增标注可同步",
+        )
+
+    return AnnotationSyncResponse(
+        copied_annotation_count=copied_count,
+        skipped_annotation_count=skipped_count,
+        message="同步新增标注成功",
+    )
 
 
 @router.get("/{group_id}", response_model=GroupDetailResponse)

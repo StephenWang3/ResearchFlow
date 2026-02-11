@@ -1,6 +1,6 @@
-import { useEffect, useState, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { Button, Space, Tooltip, ColorPicker, Divider, Spin } from 'antd';
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Button, Space, Tooltip, ColorPicker, Divider, Spin, Select } from 'antd';
 import {
   ArrowLeftOutlined,
   HighlightOutlined,
@@ -11,33 +11,44 @@ import {
   UnorderedListOutlined,
   MessageOutlined,
 } from '@ant-design/icons';
-import { useDocumentStore } from '../stores/documentStore';
 import { useAnnotationStore, useAnnotationToolStore, ANNOTATION_COLORS } from '../stores/annotationStore';
 import { PDFRenderer } from '../features/documents/PDFRenderer';
-import type { Annotation, AnnotationType, Document } from '../types';
+import type { Annotation, AnnotationType, Document, GroupMember } from '../types';
+import { documentService } from '../services/documentService';
+import { groupService } from '../services/groupService';
+import { useUserStore } from '../stores/documentStore';
 
 export function DocumentViewer() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const documentId = parseInt(id || '0');
+  const groupId = Number(searchParams.get('group_id') || 0) || undefined;
 
   // 使用本地状态
   const [currentDocument, setLocalCurrentDocument] = useState<Document | null>(null);
   const [loading, setLoading] = useState(true);
+  const [groupMembers, setGroupMembers] = useState<GroupMember[]>([]);
+  const currentUser = useUserStore((state) => state.user);
 
   // 从 store 获取数据
-  const documents = useDocumentStore((state) => state.documents);
-  const annotations = useAnnotationStore((state) => state.annotations);
+  const authorFilter = useAnnotationStore((state) => state.authorFilter);
+  const annotations = useAnnotationStore((state) =>
+    state.getFilteredAnnotations(currentUser?.id)
+  );
   const { activeTool, setActiveTool, activeColor, setActiveColor } = useAnnotationToolStore();
 
   // 从 store 获取操作函数
-  const fetchDocuments = useDocumentStore.getState().fetchDocuments;
   const addAnnotation = useAnnotationStore.getState().addAnnotation;
 
   // 添加标注的回调
   const handleAddAnnotation = useCallback(async (annotationData: Omit<Annotation, 'id' | 'created_at' | 'updated_at'>) => {
     await addAnnotation(annotationData);
   }, [addAnnotation]);
+
+  const handleAuthorFilterChange = useCallback((value: 'all' | 'me' | number) => {
+    useAnnotationStore.getState().setAuthorFilter(value);
+  }, []);
 
   // 加载文档数据
   useEffect(() => {
@@ -52,19 +63,20 @@ export function DocumentViewer() {
       setLoading(true);
 
       try {
-        // 始终尝试获取最新文档列表（从数据库）
-        await fetchDocuments();
-
-        // 从 store 获取最新的文档
-        const doc = useDocumentStore.getState().documents.find((d) => d.id === documentId);
+        const doc = await documentService.getDocument(documentId, groupId);
+        const groupDetail = groupId ? await groupService.getGroupDetail(groupId) : null;
 
         if (isMounted) {
           if (doc) {
             setLocalCurrentDocument(doc);
-            await useAnnotationStore.getState().fetchAnnotations(documentId);
+            setGroupMembers(groupDetail?.members || []);
+            useAnnotationStore.getState().setCurrentGroupId(groupId || null);
+            useAnnotationStore.getState().setAuthorFilter('all');
+            await useAnnotationStore.getState().fetchAnnotations(documentId, groupId);
           } else {
             // 文档不存在
             setLocalCurrentDocument(null);
+            setGroupMembers([]);
           }
         }
       } catch (error) {
@@ -81,7 +93,28 @@ export function DocumentViewer() {
     return () => {
       isMounted = false;
     };
-  }, [id, documentId, fetchDocuments]);
+  }, [id, documentId, groupId]);
+
+  useEffect(() => {
+    if (!groupId) {
+      useAnnotationStore.getState().setAuthorFilter('all');
+      setGroupMembers([]);
+    }
+  }, [groupId]);
+
+  const authorOptions = useMemo(() => {
+    const options: Array<{ label: string; value: 'all' | 'me' | number }> = [
+      { label: '全部成员', value: 'all' },
+      { label: '仅我', value: 'me' },
+    ];
+    groupMembers.forEach((member) => {
+      options.push({
+        label: member.username,
+        value: member.user_id,
+      });
+    });
+    return options;
+  }, [groupMembers]);
 
   if (loading) {
     return (
@@ -166,6 +199,19 @@ export function DocumentViewer() {
 
         <div style={{ flex: 1 }} />
 
+        {groupId && (
+          <>
+            <Select
+              value={authorFilter}
+              onChange={handleAuthorFilterChange}
+              options={authorOptions}
+              style={{ width: 180 }}
+              placeholder="筛选标注成员"
+            />
+            <Divider type="vertical" />
+          </>
+        )}
+
         {/* 知识图谱按钮 */}
         <Button icon={<NodeIndexOutlined />} onClick={() => navigate(`/documents/${id}/graph`)}>
           知识图谱
@@ -180,6 +226,7 @@ export function DocumentViewer() {
           activeColor={activeColor}
           annotations={annotations}
           onAddAnnotation={handleAddAnnotation}
+          groupId={groupId}
         />
       </div>
     </div>

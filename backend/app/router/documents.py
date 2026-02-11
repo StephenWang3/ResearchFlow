@@ -33,12 +33,13 @@ async def get_documents(
 @router.get("/{document_id}", response_model=DocumentResponse)
 async def get_document(
     document_id: int,
+    group_id: int | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """获取单个文档"""
     service = DocumentService(db)
-    document = await service.get_document(document_id, current_user.id)
+    document = await service.get_document(document_id, current_user.id, group_id=group_id)
     if not document:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -76,8 +77,8 @@ async def delete_document(
     success = await service.delete_document(document_id, current_user.id)
     if not success:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="文档不存在",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="文档不存在或仍被小组引用",
         )
     return {"message": "删除成功"}
 
@@ -85,12 +86,13 @@ async def delete_document(
 @router.get("/{document_id}/file")
 async def download_document(
     document_id: int,
+    group_id: int | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """下载文档文件"""
     service = DocumentService(db)
-    document = await service.get_document(document_id, current_user.id)
+    document = await service.get_document(document_id, current_user.id, group_id=group_id)
     if not document:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

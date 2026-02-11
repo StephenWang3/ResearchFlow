@@ -59,7 +59,7 @@ async def generate_knowledge_graph(
 ):
     """从标注生成知识图谱"""
     service = AnnotationService(db)
-    nodes, edges = await service.generate_graph_from_annotations(document_id)
+    nodes, edges = await service.generate_graph_from_annotations(document_id, current_user.id)
 
     # 保存生成的图谱
     graph = await service.save_knowledge_graph(

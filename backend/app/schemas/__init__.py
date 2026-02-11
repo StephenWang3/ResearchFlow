@@ -116,6 +116,30 @@ class DocumentListResponse(BaseModel):
     total: int
 
 
+class GroupDocumentResponse(DocumentResponse):
+    group_id: int
+    shared_by_user_id: int
+    shared_at: datetime
+    status: str
+
+
+class GroupDocumentShareRequest(BaseModel):
+    copy_annotations: bool = False
+
+
+class GroupDocumentShareResponse(BaseModel):
+    document: GroupDocumentResponse
+    copied_annotation_count: int = 0
+    skipped_annotation_count: int = 0
+    already_shared: bool = False
+
+
+class AnnotationSyncResponse(BaseModel):
+    copied_annotation_count: int = 0
+    skipped_annotation_count: int = 0
+    message: str
+
+
 # ============ Annotation Schemas ============
 
 class AnnotationType(str):
@@ -138,6 +162,7 @@ class CoordinatesBase(BaseModel):
 
 class AnnotationCreate(BaseModel):
     document_id: int
+    group_id: Optional[int] = None
     type: str
     page_number: int
     coordinates: CoordinatesBase
@@ -158,12 +183,16 @@ class AnnotationResponse(BaseModel):
     id: int
     document_id: int
     user_id: int
+    username: Optional[str] = None
+    group_id: Optional[int]
+    source_annotation_id: Optional[int]
     type: str
     page_number: int
     coordinates: dict
     color: str
     stroke_width: float
     content: Optional[str]
+    is_locked: bool
     created_at: datetime
     updated_at: datetime
 

@@ -114,13 +114,14 @@ API 文档: http://localhost:8000/docs
 
 ### 文档管理
 - `POST /api/v1/documents/upload` - 上传文档
-- `GET /api/v1/documents` - 文档列表
-- `GET /api/v1/documents/{id}` - 文档详情
-- `DELETE /api/v1/documents/{id}` - 删除文档
+- `GET /api/v1/documents` - 我的文档列表（个人空间）
+- `GET /api/v1/documents/{id}` - 文档详情（支持 `group_id` 查询上下文）
+- `GET /api/v1/documents/{id}/file` - 文档文件（支持 `group_id` 查询上下文）
+- `DELETE /api/v1/documents/{id}` - 删除个人文档（若仍被小组引用则禁止）
 
 ### 标注管理
-- `GET /api/v1/annotations/doc/{docId}` - 获取标注
-- `POST /api/v1/annotations` - 创建标注
+- `GET /api/v1/annotations/doc/{docId}` - 获取标注（支持 `group_id` 区分个人/小组上下文）
+- `POST /api/v1/annotations` - 创建标注（支持可选 `group_id`）
 - `PUT /api/v1/annotations/{id}` - 更新标注
 - `DELETE /api/v1/annotations/{id}` - 删除标注
 
@@ -137,6 +138,10 @@ API 文档: http://localhost:8000/docs
 - `POST /api/v1/groups/{groupId}/transfer-ownership` - 转让组长（创建者/管理员）
 - `PATCH /api/v1/groups/{groupId}/members/{memberUserId}/role` - 设置成员角色（admin/member）
 - `DELETE /api/v1/groups/{groupId}/members/{memberUserId}` - 移除成员
+- `GET /api/v1/groups/{groupId}/documents` - 小组文档列表
+- `POST /api/v1/groups/{groupId}/documents/{documentId}/share` - 分享个人文档到小组（支持 `copy_annotations`）
+- `POST /api/v1/groups/{groupId}/documents/{documentId}/sync-annotations` - 同步新增个人标注到小组
+- `POST /api/v1/groups/{groupId}/documents/{documentId}/unshare` - 取消分享并冻结组标注
 - `POST /api/v1/groups/{groupId}/leave` - 退出小组（组长需先转让；单人组长请解散）
 - `DELETE /api/v1/groups/{groupId}` - 解散小组（仅单人成员，且操作者为创建者/管理员）
 - `GET /api/v1/groups/{groupId}` - 小组详情（含成员）

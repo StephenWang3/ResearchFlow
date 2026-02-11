@@ -6,8 +6,12 @@ interface AnnotationState {
   annotations: Annotation[];
   selectedAnnotationId: number | null;
   isLoading: boolean;
+  currentGroupId: number | null;
+  authorFilter: 'all' | 'me' | number;
 
-  fetchAnnotations: (documentId: number) => Promise<void>;
+  fetchAnnotations: (documentId: number, groupId?: number, authorUserId?: number) => Promise<void>;
+  setCurrentGroupId: (groupId: number | null) => void;
+  setAuthorFilter: (filter: 'all' | 'me' | number) => void;
   addAnnotation: (annotation: Omit<Annotation, 'id' | 'created_at' | 'updated_at'>) => Promise<Annotation>;
   updateAnnotation: (id: number, data: Partial<Annotation>) => Promise<void>;
   deleteAnnotation: (id: number) => Promise<void>;
@@ -16,26 +20,33 @@ interface AnnotationState {
   // 筛选
   getAnnotationsByPage: (page: number) => Annotation[];
   getAnnotationsByType: (type: AnnotationType) => Annotation[];
+  getFilteredAnnotations: (currentUserId?: number | null) => Annotation[];
 }
 
 export const useAnnotationStore = create<AnnotationState>((set, get) => ({
   annotations: [],
   selectedAnnotationId: null,
   isLoading: false,
+  currentGroupId: null,
+  authorFilter: 'all',
 
-  fetchAnnotations: async (documentId) => {
+  fetchAnnotations: async (documentId, groupId, authorUserId) => {
     set({ isLoading: true });
     try {
-      const annotations = await annotationService.getAnnotations(documentId);
+      const annotations = await annotationService.getAnnotations(documentId, groupId, authorUserId);
       set({ annotations });
     } finally {
       set({ isLoading: false });
     }
   },
 
+  setCurrentGroupId: (groupId) => set({ currentGroupId: groupId }),
+  setAuthorFilter: (filter) => set({ authorFilter: filter }),
+
   addAnnotation: async (annotation) => {
     const newAnnotation = await annotationService.createAnnotation({
       document_id: annotation.document_id,
+      group_id: annotation.group_id || undefined,
       type: annotation.type,
       page_number: annotation.page_number,
       coordinates: annotation.coordinates,
@@ -50,7 +61,11 @@ export const useAnnotationStore = create<AnnotationState>((set, get) => ({
   },
 
   updateAnnotation: async (id, data) => {
-    await annotationService.updateAnnotation(id, data);
+    const payload = {
+      ...data,
+      group_id: data.group_id ?? undefined,
+    };
+    await annotationService.updateAnnotation(id, payload);
     set((state) => ({
       annotations: state.annotations.map((a) =>
         a.id === id ? { ...a, ...data } : a
@@ -76,6 +91,20 @@ export const useAnnotationStore = create<AnnotationState>((set, get) => ({
 
   getAnnotationsByType: (type) => {
     return get().annotations.filter((a) => a.type === type);
+  },
+
+  getFilteredAnnotations: (currentUserId) => {
+    const { annotations, authorFilter } = get();
+    if (authorFilter === 'all') {
+      return annotations;
+    }
+    if (authorFilter === 'me') {
+      if (!currentUserId) {
+        return annotations;
+      }
+      return annotations.filter((annotation) => annotation.user_id === currentUserId);
+    }
+    return annotations.filter((annotation) => annotation.user_id === authorFilter);
   },
 }));
 

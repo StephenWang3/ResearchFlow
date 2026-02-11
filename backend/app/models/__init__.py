@@ -7,6 +7,7 @@ from sqlalchemy import (
     Text,
     ForeignKey,
     JSON,
+    Boolean,
     UniqueConstraint,
 )
 from sqlalchemy.sql import func
@@ -68,12 +69,29 @@ class Document(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
+class GroupDocument(Base):
+    __tablename__ = "group_documents"
+    __table_args__ = (
+        UniqueConstraint("group_id", "document_id", "status", name="uq_group_document_status"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    group_id = Column(Integer, ForeignKey("groups.id"), nullable=False, index=True)
+    document_id = Column(Integer, ForeignKey("documents.id"), nullable=False, index=True)
+    shared_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    status = Column(String(20), nullable=False, default="active")  # active/archived
+    shared_at = Column(DateTime(timezone=True), server_default=func.now())
+    unshared_at = Column(DateTime(timezone=True))
+
+
 class Annotation(Base):
     __tablename__ = "annotations"
 
     id = Column(Integer, primary_key=True, index=True)
     document_id = Column(Integer, ForeignKey("documents.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    group_id = Column(Integer, ForeignKey("groups.id"), nullable=True, index=True)
+    source_annotation_id = Column(Integer, ForeignKey("annotations.id"), nullable=True, index=True)
 
     # 标注类型: highlight, underline, rectangle, text, ink, note
     type = Column(String(20), nullable=False)
@@ -85,6 +103,7 @@ class Annotation(Base):
     color = Column(String(20), default="#FFEB3B")
     stroke_width = Column(Float, default=2.0)
     content = Column(Text)
+    is_locked = Column(Boolean, nullable=False, default=False)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

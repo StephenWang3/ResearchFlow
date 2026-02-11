@@ -1,5 +1,5 @@
 import api from './api';
-import { Group, GroupDetail } from '../types';
+import { Document, Group, GroupDetail } from '../types';
 
 interface CreateGroupRequest {
   name: string;
@@ -9,6 +9,23 @@ interface CreateGroupRequest {
 interface UpdateGroupRequest {
   name?: string;
   description?: string;
+}
+
+interface DocumentListResponse {
+  documents: Document[];
+  total: number;
+}
+
+interface ShareDocumentResponse {
+  copied_annotation_count: number;
+  skipped_annotation_count: number;
+  already_shared: boolean;
+}
+
+interface SyncAnnotationsResponse {
+  copied_annotation_count: number;
+  skipped_annotation_count: number;
+  message: string;
 }
 
 export const groupService = {
@@ -54,6 +71,34 @@ export const groupService = {
 
   async removeMember(groupId: number, memberUserId: number): Promise<void> {
     await api.delete(`/groups/${groupId}/members/${memberUserId}`);
+  },
+
+  async getGroupDocuments(groupId: number): Promise<Document[]> {
+    const response = await api.get<DocumentListResponse>(`/groups/${groupId}/documents`);
+    return response.data.documents;
+  },
+
+  async shareDocumentToGroup(
+    groupId: number,
+    documentId: number,
+    copyAnnotations: boolean = false
+  ): Promise<ShareDocumentResponse> {
+    const response = await api.post<ShareDocumentResponse>(
+      `/groups/${groupId}/documents/${documentId}/share`,
+      { copy_annotations: copyAnnotations }
+    );
+    return response.data;
+  },
+
+  async unshareDocumentFromGroup(groupId: number, documentId: number): Promise<void> {
+    await api.post(`/groups/${groupId}/documents/${documentId}/unshare`);
+  },
+
+  async syncAnnotationsToGroup(groupId: number, documentId: number): Promise<SyncAnnotationsResponse> {
+    const response = await api.post<SyncAnnotationsResponse>(
+      `/groups/${groupId}/documents/${documentId}/sync-annotations`
+    );
+    return response.data;
   },
 
   async getGroupDetail(groupId: number): Promise<GroupDetail> {

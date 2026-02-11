@@ -3,8 +3,21 @@ import { Annotation, CreateAnnotationRequest, AnnotationConnection } from '../ty
 
 export const annotationService = {
   // 获取文档标注
-  async getAnnotations(documentId: number): Promise<Annotation[]> {
-    const response = await api.get<Annotation[]>(`/annotations/doc/${documentId}`);
+  async getAnnotations(
+    documentId: number,
+    groupId?: number,
+    authorUserId?: number
+  ): Promise<Annotation[]> {
+    const params: Record<string, number> = {};
+    if (groupId) {
+      params.group_id = groupId;
+    }
+    if (authorUserId) {
+      params.author_user_id = authorUserId;
+    }
+    const response = await api.get<Annotation[]>(`/annotations/doc/${documentId}`, {
+      params: Object.keys(params).length ? params : undefined,
+    });
     return response.data;
   },
 

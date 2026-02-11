@@ -23,12 +23,16 @@ export interface Annotation {
   id: number;
   document_id: number;
   user_id: number;
+  username?: string;
+  group_id?: number | null;
+  source_annotation_id?: number | null;
   type: AnnotationType;
   page_number: number;
   coordinates: NormalizedCoordinates;
   color: string;
   stroke_width: number;
   content?: string;
+  is_locked?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -110,6 +114,7 @@ export interface AuthResponse {
 // 创建标注请求
 export interface CreateAnnotationRequest {
   document_id: number;
+  group_id?: number;
   type: AnnotationType;
   page_number: number;
   coordinates: NormalizedCoordinates;

@@ -23,6 +23,7 @@ interface Point {
 
 interface PDFRendererProps {
   documentId: number;
+  groupId?: number;
   activeTool: string;
   activeColor: string;
   annotations?: Annotation[];
@@ -31,6 +32,7 @@ interface PDFRendererProps {
 
 export function PDFRenderer({
   documentId,
+  groupId,
   activeTool,
   activeColor,
   annotations = [],
@@ -70,6 +72,7 @@ export function PDFRenderer({
       try {
         const response = await api.get(`/documents/${documentId}/file`, {
           responseType: 'blob',
+          params: groupId ? { group_id: groupId } : undefined,
         });
         const pdfBlob = response.data;
         objectUrl = URL.createObjectURL(pdfBlob);
@@ -92,7 +95,7 @@ export function PDFRenderer({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [documentId]);
+  }, [documentId, groupId]);
 
   // 获取页面尺寸并渲染
   useEffect(() => {
@@ -184,6 +187,7 @@ export function PDFRenderer({
     try {
       await onAddAnnotation({
         document_id: documentId,
+        group_id: groupId,
         user_id: 1,
         type: 'comment' as AnnotationType,
         page_number: currentPage,
@@ -283,6 +287,7 @@ export function PDFRenderer({
             );
             await onAddAnnotation({
               document_id: documentId,
+              group_id: groupId,
               user_id: 1,
               type: 'ink' as AnnotationType,
               page_number: currentPage,
@@ -306,6 +311,7 @@ export function PDFRenderer({
           try {
             await onAddAnnotation({
               document_id: documentId,
+              group_id: groupId,
               user_id: 1,
               type: activeTool as AnnotationType,
               page_number: currentPage,
@@ -326,7 +332,7 @@ export function PDFRenderer({
       setCurrentPoint(null);
       setInkPath([]);
     },
-    [activeTool, isDrawing, startPoint, currentPoint, inkPath, currentPage, documentId, activeColor, onAddAnnotation, pageSize]
+    [activeTool, isDrawing, startPoint, currentPoint, inkPath, currentPage, documentId, groupId, activeColor, onAddAnnotation, pageSize]
   );
 
   // 渲染已保存的标注
@@ -334,10 +340,70 @@ export function PDFRenderer({
     const { width, height } = pageSize;
     if (width === 0 || height === 0) return null;
 
+    const getCardPosition = (left: number, top: number, anchorWidth: number = 0) => {
+      const cardWidth = 240;
+      const cardHeight = 110;
+      const margin = 8;
+      let cardLeft = left + anchorWidth + margin;
+      let cardTop = top;
+
+      if (cardLeft + cardWidth > width - margin) {
+        cardLeft = Math.max(margin, left - cardWidth - margin);
+      }
+      if (cardTop + cardHeight > height - margin) {
+        cardTop = Math.max(margin, height - cardHeight - margin);
+      }
+
+      return { left: cardLeft, top: cardTop };
+    };
+
+    const renderAuthorCard = (
+      authorName: string,
+      createdTime: string,
+      left: number,
+      top: number,
+      anchorWidth: number = 0,
+      content?: string
+    ) => {
+      const position = getCardPosition(left, top, anchorWidth);
+      return (
+        <div
+          style={{
+            position: 'absolute',
+            left: position.left,
+            top: position.top,
+            zIndex: 20,
+            background: '#fff',
+            border: '1px solid #f0f0f0',
+            borderRadius: 6,
+            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+            padding: '8px 10px',
+            width: 240,
+            fontSize: 12,
+            lineHeight: 1.4,
+            color: '#333',
+            pointerEvents: 'none',
+          }}
+        >
+          <div style={{ marginBottom: content ? 6 : 0 }}>
+            <div>作者：{authorName}</div>
+            <div>创建：{createdTime}</div>
+          </div>
+          {content ? (
+            <div style={{ borderTop: '1px solid #f0f0f0', paddingTop: 6, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+              内容：{content}
+            </div>
+          ) : null}
+        </div>
+      );
+    };
+
     const pageAnnotations = annotations.filter((a) => a.page_number === currentPage);
 
     return pageAnnotations.map((annotation) => {
       const isSelected = selectedAnnotationId === annotation.id;
+      const authorName = annotation.username || `用户#${annotation.user_id}`;
+      const createdTime = new Date(annotation.created_at).toLocaleString('zh-CN');
 
       // 评论标记
       if (annotation.type === 'comment') {
@@ -375,24 +441,31 @@ export function PDFRenderer({
               <MessageOutlined style={{ color: '#fff', fontSize: 12 }} />
             </div>
             {/* 评论内容 */}
-            {isSelected && annotation.content && (
+            {isSelected && (
               <div
                 style={{
                   position: 'absolute',
-                  left: 30,
+                  left: 32,
                   top: 0,
                   background: '#fff',
-                  padding: '8px 12px',
-                  borderRadius: 4,
+                  border: '1px solid #f0f0f0',
+                  padding: '10px 12px',
+                  borderRadius: 6,
                   boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-                  maxWidth: 200,
+                  width: 260,
                   fontSize: 12,
-                  lineHeight: 1.5,
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-all',
+                  lineHeight: 1.45,
+                  whiteSpace: 'normal',
+                  wordBreak: 'break-word',
                 }}
               >
-                {annotation.content}
+                <div style={{ marginBottom: 8, color: '#666', borderBottom: '1px solid #f0f0f0', paddingBottom: 6 }}>
+                  <div>作者：{authorName}</div>
+                  <div>创建：{createdTime}</div>
+                </div>
+                <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                  {annotation.content ? annotation.content : '无评论内容'}
+                </div>
               </div>
             )}
           </div>
@@ -403,19 +476,19 @@ export function PDFRenderer({
       if (annotation.type === 'ink') {
         const paths = annotation.coordinates.paths;
         if (!paths || paths.length === 0) return null;
+        const authorName = annotation.username || `用户#${annotation.user_id}`;
+        const createdTime = new Date(annotation.created_at).toLocaleString('zh-CN');
 
         return (
           <div
             key={annotation.id}
-            onClick={(e) => handleAnnotationClick(e, annotation.id)}
             style={{
               position: 'absolute',
               top: 0,
               left: 0,
               width: '100%',
               height: '100%',
-              pointerEvents: activeTool === 'select' ? 'auto' : 'none',
-              cursor: activeTool === 'select' ? 'pointer' : 'default',
+              pointerEvents: 'none',
             }}
           >
             <svg width="100%" height="100%" style={{ position: 'absolute', top: 0, left: 0 }}>
@@ -426,17 +499,47 @@ export function PDFRenderer({
                   .map((p, i) => (i === 0 ? `M ${p[0]} ${p[1]}` : `L ${p[0]} ${p[1]}`))
                   .join(' ');
                 return (
-                  <path
-                    key={pathIndex}
-                    d={pathData}
-                    stroke={annotation.color}
-                    strokeWidth={annotation.stroke_width || 2}
-                    fill="none"
-                    style={{ filter: isSelected ? 'drop-shadow(0 0 3px #1890ff)' : 'none' }}
-                  />
+                  <g key={pathIndex}>
+                    <path
+                      d={pathData}
+                      stroke={annotation.color}
+                      strokeWidth={annotation.stroke_width || 2}
+                      fill="none"
+                      style={{
+                        filter: isSelected ? 'drop-shadow(0 0 3px #1890ff)' : 'none',
+                        pointerEvents: 'none',
+                      }}
+                    />
+                    <path
+                      d={pathData}
+                      stroke="transparent"
+                      strokeWidth={Math.max((annotation.stroke_width || 2) + 18, 24)}
+                      fill="none"
+                      onClick={(e) => handleAnnotationClick(e, annotation.id)}
+                      style={{
+                        pointerEvents: activeTool === 'select' ? 'stroke' : 'none',
+                        cursor: activeTool === 'select' ? 'pointer' : 'default',
+                      }}
+                    />
+                  </g>
                 );
               })}
             </svg>
+            {isSelected &&
+              (() => {
+                let minX = width;
+                let minY = height;
+                let maxX = 0;
+                paths.forEach((path) => {
+                  const points = normalizedToScreenPath(path, width, height);
+                  points.forEach((point) => {
+                    minX = Math.min(minX, point[0]);
+                    minY = Math.min(minY, point[1]);
+                    maxX = Math.max(maxX, point[0]);
+                  });
+                });
+                return renderAuthorCard(authorName, createdTime, minX, minY, Math.max(0, maxX - minX), annotation.content);
+              })()}
           </div>
         );
       }
@@ -456,51 +559,57 @@ export function PDFRenderer({
 
       if (annotation.type === 'highlight') {
         return (
-          <div
-            key={annotation.id}
-            onClick={(e) => handleAnnotationClick(e, annotation.id)}
-            style={{
-              ...style,
-              backgroundColor: annotation.color + '40',
-              border: `2px solid ${isSelected ? '#1890ff' : annotation.color}`,
-              boxShadow: isSelected ? '0 0 0 2px #1890ff40' : 'none',
-            }}
-          />
+          <React.Fragment key={annotation.id}>
+            <div
+              onClick={(e) => handleAnnotationClick(e, annotation.id)}
+              style={{
+                ...style,
+                backgroundColor: annotation.color + '40',
+                border: `2px solid ${isSelected ? '#1890ff' : annotation.color}`,
+                boxShadow: isSelected ? '0 0 0 2px #1890ff40' : 'none',
+              }}
+            />
+            {isSelected && renderAuthorCard(authorName, createdTime, screenRect.x, screenRect.y, screenRect.width, annotation.content)}
+          </React.Fragment>
         );
       }
 
       if (annotation.type === 'underline') {
         return (
-          <div
-            key={annotation.id}
-            onClick={(e) => handleAnnotationClick(e, annotation.id)}
-            style={{
-              position: 'absolute',
-              left: screenRect.x,
-              top: screenRect.y + screenRect.height - 3,
-              width: screenRect.width,
-              height: 3,
-              backgroundColor: isSelected ? '#1890ff' : annotation.color,
-              boxShadow: isSelected ? '0 0 0 2px #1890ff40' : 'none',
-              pointerEvents: activeTool === 'select' ? 'auto' : 'none',
-              cursor: activeTool === 'select' ? 'pointer' : 'default',
-            }}
-          />
+          <React.Fragment key={annotation.id}>
+            <div
+              onClick={(e) => handleAnnotationClick(e, annotation.id)}
+              style={{
+                position: 'absolute',
+                left: screenRect.x,
+                top: screenRect.y + screenRect.height - 3,
+                width: screenRect.width,
+                height: 3,
+                backgroundColor: isSelected ? '#1890ff' : annotation.color,
+                boxShadow: isSelected ? '0 0 0 2px #1890ff40' : 'none',
+                pointerEvents: activeTool === 'select' ? 'auto' : 'none',
+                cursor: activeTool === 'select' ? 'pointer' : 'default',
+              }}
+            />
+            {isSelected && renderAuthorCard(authorName, createdTime, screenRect.x, screenRect.y, screenRect.width, annotation.content)}
+          </React.Fragment>
         );
       }
 
       if (annotation.type === 'rectangle') {
         return (
-          <div
-            key={annotation.id}
-            onClick={(e) => handleAnnotationClick(e, annotation.id)}
-            style={{
-              ...style,
-              border: `2px solid ${isSelected ? '#1890ff' : annotation.color}`,
-              backgroundColor: 'transparent',
-              boxShadow: isSelected ? '0 0 0 2px #1890ff40' : 'none',
-            }}
-          />
+          <React.Fragment key={annotation.id}>
+            <div
+              onClick={(e) => handleAnnotationClick(e, annotation.id)}
+              style={{
+                ...style,
+                border: `2px solid ${isSelected ? '#1890ff' : annotation.color}`,
+                backgroundColor: 'transparent',
+                boxShadow: isSelected ? '0 0 0 2px #1890ff40' : 'none',
+              }}
+            />
+            {isSelected && renderAuthorCard(authorName, createdTime, screenRect.x, screenRect.y, screenRect.width, annotation.content)}
+          </React.Fragment>
         );
       }
 

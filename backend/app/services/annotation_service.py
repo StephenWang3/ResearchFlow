@@ -1,9 +1,15 @@
 from typing import Optional, List
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 
-from app.models import Annotation, Document, AnnotationConnection, KnowledgeGraph
+from app.models import (
+    Annotation,
+    AnnotationConnection,
+    Document,
+    GroupDocument,
+    GroupMember,
+    KnowledgeGraph,
+)
 from app.schemas import AnnotationCreate, AnnotationUpdate, GraphNode, GraphEdge
 
 
@@ -11,13 +17,61 @@ class AnnotationService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
+    async def _can_access_document(
+        self,
+        document_id: int,
+        user_id: int,
+        group_id: Optional[int] = None,
+    ) -> bool:
+        if group_id is None:
+            result = await self.db.execute(
+                select(Document).where(
+                    Document.id == document_id,
+                    Document.owner_id == user_id,
+                )
+            )
+            return result.scalar_one_or_none() is not None
+
+        member_result = await self.db.execute(
+            select(GroupMember).where(
+                GroupMember.group_id == group_id,
+                GroupMember.user_id == user_id,
+            )
+        )
+        if member_result.scalar_one_or_none() is None:
+            return False
+
+        share_result = await self.db.execute(
+            select(GroupDocument).where(
+                GroupDocument.group_id == group_id,
+                GroupDocument.document_id == document_id,
+                GroupDocument.status == "active",
+            )
+        )
+        return share_result.scalar_one_or_none() is not None
+
     async def get_annotations(
-        self, document_id: int, user_id: Optional[int] = None
+        self,
+        document_id: int,
+        user_id: int,
+        group_id: Optional[int] = None,
+        author_user_id: Optional[int] = None,
     ) -> List[Annotation]:
-        """获取文档的所有标注"""
+        """获取文档标注（个人或小组上下文）"""
+        if not await self._can_access_document(document_id, user_id, group_id=group_id):
+            return []
+
         query = select(Annotation).where(Annotation.document_id == document_id)
-        if user_id:
-            query = query.where(Annotation.user_id == user_id)
+        if group_id is None:
+            query = query.where(
+                Annotation.user_id == user_id,
+                Annotation.group_id.is_(None),
+            )
+        else:
+            query = query.where(Annotation.group_id == group_id)
+
+        if author_user_id is not None:
+            query = query.where(Annotation.user_id == author_user_id)
 
         result = await self.db.execute(query)
         return list(result.scalars().all())
@@ -32,16 +86,21 @@ class AnnotationService:
     async def create_annotation(
         self, data: AnnotationCreate, user_id: int
     ) -> Annotation:
-        """创建标注"""
+        """创建标注（个人或小组上下文）"""
+        if not await self._can_access_document(data.document_id, user_id, group_id=data.group_id):
+            raise PermissionError("无权限访问该文档上下文")
+
         annotation = Annotation(
             document_id=data.document_id,
             user_id=user_id,
+            group_id=data.group_id,
             type=data.type,
             page_number=data.page_number,
             coordinates=data.coordinates.model_dump(),
             color=data.color,
             stroke_width=data.stroke_width,
             content=data.content,
+            is_locked=False,
         )
 
         self.db.add(annotation)
@@ -51,12 +110,16 @@ class AnnotationService:
         return annotation
 
     async def update_annotation(
-        self, annotation_id: int, data: AnnotationUpdate
+        self, annotation_id: int, data: AnnotationUpdate, user_id: int
     ) -> Optional[Annotation]:
         """更新标注"""
         annotation = await self.get_annotation(annotation_id)
         if not annotation:
             return None
+        if annotation.user_id != user_id:
+            return None
+        if annotation.is_locked:
+            raise PermissionError("该标注已冻结，无法修改")
 
         update_data = data.model_dump(exclude_unset=True)
         if "coordinates" in update_data:
@@ -70,11 +133,15 @@ class AnnotationService:
 
         return annotation
 
-    async def delete_annotation(self, annotation_id: int) -> bool:
+    async def delete_annotation(self, annotation_id: int, user_id: int) -> bool:
         """删除标注"""
         annotation = await self.get_annotation(annotation_id)
         if not annotation:
             return False
+        if annotation.user_id != user_id:
+            return False
+        if annotation.is_locked:
+            raise PermissionError("该标注已冻结，无法删除")
 
         await self.db.delete(annotation)
         await self.db.commit()
@@ -82,14 +149,17 @@ class AnnotationService:
         return True
 
     async def get_annotations_by_page(
-        self, document_id: int, page_number: int
+        self, document_id: int, page_number: int, user_id: int, group_id: Optional[int] = None
     ) -> List[Annotation]:
         """获取指定页面的标注"""
+        if not await self._can_access_document(document_id, user_id, group_id=group_id):
+            return []
         result = await self.db.execute(
             select(Annotation)
             .where(
                 Annotation.document_id == document_id,
                 Annotation.page_number == page_number,
+                Annotation.group_id == group_id if group_id is not None else Annotation.group_id.is_(None),
             )
             .order_by(Annotation.created_at)
         )
@@ -117,9 +187,11 @@ class AnnotationService:
 
         return connection
 
-    async def get_connections(self, document_id: int) -> List[AnnotationConnection]:
+    async def get_connections(
+        self, document_id: int, user_id: int, group_id: Optional[int] = None
+    ) -> List[AnnotationConnection]:
         """获取文档的所有关联"""
-        annotations = await self.get_annotations(document_id)
+        annotations = await self.get_annotations(document_id, user_id=user_id, group_id=group_id)
         annotation_ids = [a.id for a in annotations]
 
         if not annotation_ids:
@@ -189,10 +261,10 @@ class AnnotationService:
         return graph
 
     async def generate_graph_from_annotations(
-        self, document_id: int
+        self, document_id: int, user_id: int
     ) -> tuple[List[dict], List[dict]]:
         """从标注生成图谱数据"""
-        annotations = await self.get_annotations(document_id)
+        annotations = await self.get_annotations(document_id, user_id=user_id, group_id=None)
 
         nodes: List[dict] = []
         edges: List[dict] = []
@@ -214,7 +286,7 @@ class AnnotationService:
             })
 
         # 添加所有关联为边
-        connections = await self.get_connections(document_id)
+        connections = await self.get_connections(document_id, user_id=user_id, group_id=None)
         for conn in connections:
             edges.append({
                 "id": f"edge_{conn.id}",
