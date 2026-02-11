@@ -1,6 +1,5 @@
 import { Layout, Menu } from 'antd';
 import {
-  FileOutlined,
   FolderOutlined,
   SettingOutlined,
   TeamOutlined,
@@ -49,7 +48,7 @@ export function AppLayout() {
         </div>
         <Menu
           mode="inline"
-          selectedKeys={[location.pathname.split('/')[1] || '/documents']}
+          selectedKeys={[`/${location.pathname.split('/')[1] || 'documents'}`]}
           items={menuItems}
           onClick={({ key }) => navigate(key)}
         />

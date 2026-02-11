@@ -117,3 +117,27 @@ export interface CreateAnnotationRequest {
   stroke_width?: number;
   content?: string;
 }
+
+// 小组成员
+export interface GroupMember {
+  user_id: number;
+  username: string;
+  email: string;
+  role: string;
+  joined_at: string;
+}
+
+// 小组
+export interface Group {
+  id: number;
+  name: string;
+  description?: string;
+  owner_id: number;
+  created_at: string;
+  updated_at: string;
+  member_count: number;
+}
+
+export interface GroupDetail extends Group {
+  members: GroupMember[];
+}

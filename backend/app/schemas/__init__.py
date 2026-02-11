@@ -37,6 +37,51 @@ class TokenData(BaseModel):
     email: Optional[str] = None
 
 
+# ============ Group Schemas ============
+
+class GroupCreate(BaseModel):
+    name: str
+    description: Optional[str] = None
+
+
+class GroupUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+
+
+class OwnershipTransferRequest(BaseModel):
+    new_owner_id: int
+
+
+class GroupMemberRoleUpdate(BaseModel):
+    role: str  # admin/member
+
+
+class GroupMemberInfo(BaseModel):
+    user_id: int
+    username: str
+    email: EmailStr
+    role: str
+    joined_at: datetime
+
+
+class GroupResponse(BaseModel):
+    id: int
+    name: str
+    description: Optional[str] = None
+    owner_id: int
+    created_at: datetime
+    updated_at: datetime
+    member_count: int = 0
+
+    class Config:
+        from_attributes = True
+
+
+class GroupDetailResponse(GroupResponse):
+    members: List[GroupMemberInfo]
+
+
 # ============ Document Schemas ============
 
 class DocumentBase(BaseModel):

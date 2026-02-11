@@ -37,6 +37,7 @@ from app.router import (
     documents_router,
     annotations_router,
     knowledge_graph_router,
+    groups_router,
 )
 
 # 注册路由
@@ -44,6 +45,7 @@ app.include_router(auth_router, prefix="/api/v1")
 app.include_router(documents_router, prefix="/api/v1")
 app.include_router(annotations_router, prefix="/api/v1")
 app.include_router(knowledge_graph_router, prefix="/api/v1")
+app.include_router(groups_router, prefix="/api/v1")
 
 
 @app.get("/")

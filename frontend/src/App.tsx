@@ -1,5 +1,6 @@
 import { RouterProvider } from 'react-router-dom';
 import { ConfigProvider } from 'antd';
+import zhCN from 'antd/locale/zh_CN';
 import { router } from './router';
 
 const theme = {
@@ -11,7 +12,7 @@ const theme = {
 
 function App() {
   return (
-    <ConfigProvider theme={theme}>
+    <ConfigProvider theme={theme} locale={zhCN}>
       <RouterProvider router={router} />
     </ConfigProvider>
   );

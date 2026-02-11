@@ -129,6 +129,19 @@ API 文档: http://localhost:8000/docs
 - `PUT /api/v1/knowledge-graph/{docId}` - 保存图谱
 - `POST /api/v1/knowledge-graph/{docId}/generate` - 从标注生成
 
+### 小组协作
+- `GET /api/v1/groups` - 获取我加入的小组
+- `POST /api/v1/groups` - 创建小组
+- `POST /api/v1/groups/{groupId}/join` - 加入小组
+- `PUT /api/v1/groups/{groupId}` - 编辑小组（创建者/管理员）
+- `POST /api/v1/groups/{groupId}/transfer-ownership` - 转让组长（创建者/管理员）
+- `PATCH /api/v1/groups/{groupId}/members/{memberUserId}/role` - 设置成员角色（admin/member）
+- `DELETE /api/v1/groups/{groupId}/members/{memberUserId}` - 移除成员
+- `POST /api/v1/groups/{groupId}/leave` - 退出小组（组长需先转让；单人组长请解散）
+- `DELETE /api/v1/groups/{groupId}` - 解散小组（仅单人成员，且操作者为创建者/管理员）
+- `GET /api/v1/groups/{groupId}` - 小组详情（含成员）
+- `GET /api/v1/groups/{groupId}/members` - 小组成员列表
+
 ## 开发计划
 
 1. **Phase 1**: 基础设施 - 完成
